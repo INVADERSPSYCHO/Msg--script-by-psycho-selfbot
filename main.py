@@ -5,33 +5,33 @@ import random
 import threading
 from datetime import datetime
 
-# ================= CONFIG FROM ENV =================
+# ================= CONFIG =================
 CHANNEL_ID = os.getenv("CHANNEL_ID", "1477203279028158515")
 
-# Method 1: TOKEN1, TOKEN2, TOKEN3... (Recommended)
+# Load tokens from TOKEN1, TOKEN2, TOKEN3...
 TOKENS = []
 for i in range(1, 20):
     t = os.getenv(f"TOKEN{i}")
     if t and t.strip():
         TOKENS.append(t.strip())
 
-# Method 2: TOKENS=token1,token2,token3 (fallback)
+# Fallback: TOKENS=token1,token2
 if not TOKENS:
     raw = os.getenv("TOKENS", "")
     TOKENS = [t.strip() for t in raw.split(",") if t.strip()]
 
 if not TOKENS:
-    print("[!] No tokens found. Set TOKEN1, TOKEN2, ... in Railway Variables")
+    print("[!] No tokens found. Set TOKEN1, TOKEN2... in Railway Variables")
     exit(1)
 
-# ================= ANTI-BAN SETTINGS =================
-MIN_DELAY = 15.0
-MAX_DELAY = 40.0
-THINKING_DELAY = 4.0
-TYPING_MIN = 3.0
-TYPING_MAX = 8.0
-SLEEP_CHANCE = 0.20
-GLOBAL_COOLDOWN = 4.0
+# ================= OPTIMIZED SETTINGS =================
+MIN_DELAY = 6.0
+MAX_DELAY = 15.0
+THINKING_DELAY = 2.0
+TYPING_MIN = 2.5
+TYPING_MAX = 6.0
+SLEEP_CHANCE = 0.01       # 1% - almost always active
+GLOBAL_COOLDOWN = 4.0     # one message at a time globally
 
 last_global_message = 0
 global_lock = threading.Lock()
@@ -117,7 +117,7 @@ def get_last_messages(token, limit=5):
         if r.status_code == 200:
             return r.json()
         if r.status_code == 429:
-            time.sleep(10)
+            time.sleep(8)
     except:
         pass
     return []
@@ -145,10 +145,8 @@ def send_message(token, content):
             retry_after = r.json().get("retry_after", 5)
             print(f"[!] Rate limited. Waiting {retry_after}s...")
             time.sleep(retry_after)
-            return False
         if r.status_code == 401:
             print("[!] Token invalid/expired")
-            return False
         return False
     except Exception as e:
         print(f"[!] Send error: {e}")
@@ -196,23 +194,23 @@ def account_worker(token, user):
     while running:
         try:
             if random.random() < SLEEP_CHANCE:
-                sleep_time = random.uniform(90, 300)
+                sleep_time = random.uniform(30, 90)
                 print(f"[{name}] sleeping {int(sleep_time)}s...")
                 time.sleep(sleep_time)
                 continue
 
             msgs = get_last_messages(token)
             if not msgs:
-                time.sleep(15); continue
+                time.sleep(6); continue
 
             last = msgs[0]
             last_author = last.get("author", {}).get("username", "")
             last_text = last.get("content", "")
 
             if last_author == name:
-                time.sleep(8); continue
+                time.sleep(4); continue
             if is_short_ack(last_text):
-                time.sleep(10); continue
+                time.sleep(5); continue
 
             recent_context = [
                 {"author": m.get("author", {}).get("username", ""), "content": m.get("content", "")}
@@ -242,7 +240,7 @@ def account_worker(token, user):
 
         except Exception as e:
             print(f"[!] {name} error: {e}")
-            time.sleep(20)
+            time.sleep(15)
 
 # ================= MAIN =================
 if __name__ == "__main__":
@@ -261,7 +259,7 @@ if __name__ == "__main__":
             print(f"[+] {u['username']} ({u['id']}) valid")
             accounts.append((t, u))
         else:
-            print(f"[!] Token {i} invalid")
+            print(f"[!] Token {i} invalid — skip")
 
     if len(accounts) < 2:
         print("[!] Need at least 2 valid tokens")
