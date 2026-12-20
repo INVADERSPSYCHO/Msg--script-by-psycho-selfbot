@@ -8,20 +8,18 @@ from datetime import datetime
 # ================= CONFIG =================
 CHANNEL_ID = os.getenv("CHANNEL_ID", "1477203279028158515")
 
-# Load tokens from TOKEN1, TOKEN2, TOKEN3...
 TOKENS = []
 for i in range(1, 20):
     t = os.getenv(f"TOKEN{i}")
     if t and t.strip():
         TOKENS.append(t.strip())
 
-# Fallback: TOKENS=token1,token2
 if not TOKENS:
     raw = os.getenv("TOKENS", "")
     TOKENS = [t.strip() for t in raw.split(",") if t.strip()]
 
 if not TOKENS:
-    print("[!] No tokens found. Set TOKEN1, TOKEN2... in Railway Variables")
+    print("[!] No tokens found. Set TOKEN1, TOKEN2...")
     exit(1)
 
 # ================= OPTIMIZED SETTINGS =================
@@ -30,8 +28,26 @@ MAX_DELAY = 15.0
 THINKING_DELAY = 2.0
 TYPING_MIN = 2.5
 TYPING_MAX = 6.0
-SLEEP_CHANCE = 0.01       # 1% - almost always active
-GLOBAL_COOLDOWN = 4.0     # one message at a time globally
+SLEEP_CHANCE = 0.01
+GLOBAL_COOLDOWN = 4.0
+
+# Auto-start: agar channel me koi message nahi, toh khud topic bheje
+AUTO_START_TIMEOUT = 45      # seconds of silence before starting
+AUTO_START_CHANCE = 0.5      # 50% chance per account to be the starter
+
+# Starter questions
+TOPIC_QUESTIONS = [
+    "hey kya scene hai aaj?",
+    "aaj kya kar raha hai yaar?",
+    "server pe koi naya update aaya kya?",
+    "kuch naya sunaya? kaam kaise chal raha hai?",
+    "bhai koi accha game suggest kar na",
+    "aaj ka din kaisa raha tera?",
+    "kuch plan hai weekend ke liye?",
+    "tera favourite Minecraft mod kaunsa hai?",
+    "bhai coding seekh raha hai kya abhi?",
+    "bore ho raha hoon, kuch karte hain?",
+]
 
 last_global_message = 0
 global_lock = threading.Lock()
@@ -184,15 +200,48 @@ def track_message(user_name, text):
         recent_sent.setdefault(user_name, []).append(text)
         recent_sent[user_name] = recent_sent[user_name][-20:]
 
+# ================= GLOBAL ACTIVITY TRACKER =================
+last_activity_time = time.time()
+activity_lock = threading.Lock()
+
+def update_activity():
+    global last_activity_time
+    with activity_lock:
+        last_activity_time = time.time()
+
+def should_auto_start():
+    with activity_lock:
+        return (time.time() - last_activity_time) > AUTO_START_TIMEOUT
+
 # ================= WORKER =================
 running = True
+starter_lock = threading.Lock()
+starter_in_progress = False
 
 def account_worker(token, user):
+    global starter_in_progress
     name = user.get("username", "User")
     print(f"[+] {name} started")
 
     while running:
         try:
+            # ============ AUTO-STARTER ============
+            if should_auto_start() and random.random() < AUTO_START_CHANCE:
+                with starter_lock:
+                    if not starter_in_progress and should_auto_start():
+                        starter_in_progress = True
+                        topic = random.choice(TOPIC_QUESTIONS)
+                        send_typing(token)
+                        time.sleep(random.uniform(2.5, 5.0))
+                        if send_message(token, topic):
+                            print(f"[{name}] -> {topic} (AUTO-START)")
+                            track_message(name, topic)
+                            update_activity()
+                        starter_in_progress = False
+                        time.sleep(random.uniform(MIN_DELAY, MAX_DELAY))
+                        continue
+
+            # Random sleep
             if random.random() < SLEEP_CHANCE:
                 sleep_time = random.uniform(30, 90)
                 print(f"[{name}] sleeping {int(sleep_time)}s...")
@@ -206,6 +255,9 @@ def account_worker(token, user):
             last = msgs[0]
             last_author = last.get("author", {}).get("username", "")
             last_text = last.get("content", "")
+
+            # Update global activity if someone else spoke recently
+            update_activity()
 
             if last_author == name:
                 time.sleep(4); continue
@@ -232,6 +284,7 @@ def account_worker(token, user):
             if send_message(token, reply):
                 print(f"[{name}] -> {reply}")
                 track_message(name, reply)
+                update_activity()
 
             delay = random.uniform(MIN_DELAY, MAX_DELAY)
             if is_question(last_text):
@@ -245,7 +298,7 @@ def account_worker(token, user):
 # ================= MAIN =================
 if __name__ == "__main__":
     print("=" * 55)
-    print("   RAILWAY AI MULTI-ACCOUNT CHAT")
+    print("   RAILWAY AUTO-CHAT SCRIPT")
     print("   Dev: psychopathmc | TG: @psychoxdevs")
     print("=" * 55)
 
@@ -271,7 +324,7 @@ if __name__ == "__main__":
         threads.append(th)
         th.start()
 
-    print(f"\n[*] {len(accounts)} accounts running. Ctrl+C to stop.\n")
+    print(f"\n[*] {len(accounts)} accounts running. AUTO-START enabled.\n")
 
     try:
         while True:
